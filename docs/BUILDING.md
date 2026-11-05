@@ -63,9 +63,13 @@ The warning includes the requested size and the readback error. Support is
 detected from the interface rather than the kernel version to accommodate
 vendor backports.
 
-Other read errors, malformed values, and effective sizes that differ from the
-request still fail device creation, including when the kernel clamps the
-request to its global limit. The snapshotter does not change that global limit.
+If the effective size differs from the request, the snapshotter logs both
+values in a warning and continues with the effective size. For example, the
+kernel clamps a per-device request that exceeds its `global_max_data_area_mb`
+module setting. The snapshotter does not change that global setting.
+
+Control-write failures, other read errors, malformed values, and nonpositive
+effective sizes still fail device creation.
 
 The configuration is read at startup and applies to newly created devices.
 Restarting the snapshotter does not resize devices that are already mounted.

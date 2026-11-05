@@ -110,8 +110,7 @@ func setMaxDataAreaMB(ctx context.Context, targetPath string, requested int) err
 		return fmt.Errorf("failed to set TCMU data area for %s to %d MiB: %w", targetPath, requested, err)
 	}
 
-	// A successful control write can silently clamp the request to the global limit.
-	// Check before enabling so a mismatch leaves no active device to tear down.
+	// Read back the effective size because the kernel can clamp successful writes.
 	data, err := os.ReadFile(path.Join(targetPath, "attrib", "max_data_area_mb"))
 	if os.IsNotExist(err) {
 		// Older kernels can accept the control write while ignoring the unknown option.
@@ -125,8 +124,12 @@ func setMaxDataAreaMB(ctx context.Context, targetPath string, requested int) err
 	if err != nil {
 		return fmt.Errorf("invalid TCMU data area %q for %s: %w", strings.TrimSpace(string(data)), targetPath, err)
 	}
+	if effective <= 0 {
+		return fmt.Errorf("invalid TCMU data area %q for %s: must be positive", strings.TrimSpace(string(data)), targetPath)
+	}
 	if effective != int64(requested) {
-		return fmt.Errorf("TCMU data area mismatch for %s: requested %d MiB, effective %d MiB", targetPath, requested, effective)
+		log.G(ctx).Warnf("TCMU data area mismatch for %s: requested %d MiB, effective %d MiB; continuing with effective size", targetPath, requested, effective)
+		return nil
 	}
 	log.G(ctx).Infof("TCMU data area for %s: requested %d MiB, effective %d MiB", targetPath, requested, effective)
 	return nil

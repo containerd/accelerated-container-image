@@ -129,18 +129,19 @@ func TestSetMaxDataAreaMB(t *testing.T) {
 		missing       bool
 		readbackIsDir bool
 		controlIsDir  bool
-		wantWarning   bool
+		wantWarning   string
 		wantErr       string
 	}{
 		{name: "default", requested: 4, readback: "4\n"},
 		{name: "64 MiB", requested: 64, readback: "64\n"},
 		{name: "128 MiB", requested: 128, readback: "128\n"},
-		{name: "clamped", requested: 64, readback: "16\n", wantErr: "requested 64 MiB, effective 16 MiB"},
-		{name: "larger than requested", requested: 64, readback: "128\n", wantErr: "requested 64 MiB, effective 128 MiB"},
-		{name: "zero readback", requested: 64, readback: "0\n", wantErr: "requested 64 MiB, effective 0 MiB"},
+		{name: "clamped", requested: 64, readback: "16\n", wantWarning: "requested 64 MiB, effective 16 MiB"},
+		{name: "larger than requested", requested: 64, readback: "128\n", wantWarning: "requested 64 MiB, effective 128 MiB"},
+		{name: "zero readback", requested: 64, readback: "0\n", wantErr: "invalid TCMU data area"},
+		{name: "negative readback", requested: 64, readback: "-1\n", wantErr: "invalid TCMU data area"},
 		{name: "malformed readback", requested: 64, readback: "invalid\n", wantErr: "invalid TCMU data area"},
-		{name: "legacy kernel default", requested: 4, missing: true, wantWarning: true},
-		{name: "legacy kernel custom size", requested: 64, missing: true, wantWarning: true},
+		{name: "legacy kernel default", requested: 4, missing: true, wantWarning: "kernel may ignore this setting"},
+		{name: "legacy kernel custom size", requested: 64, missing: true, wantWarning: "kernel may ignore this setting"},
 		{name: "unreadable readback", requested: 64, readbackIsDir: true, wantErr: "failed to read TCMU data area"},
 		{name: "control write failure", requested: 64, readback: "64\n", controlIsDir: true, wantErr: "failed to set TCMU data area"},
 	}
@@ -168,25 +169,32 @@ func TestSetMaxDataAreaMB(t *testing.T) {
 				}
 			}
 
-			// Capture logs per device so the legacy fallback remains observable.
+			// Capture logs per device so fallback and effective capacity remain observable.
 			logger, hook := logtest.NewNullLogger()
 			ctx := log.WithLogger(context.Background(), logrus.NewEntry(logger))
 			err := setMaxDataAreaMB(ctx, target, tt.requested)
 			entries := hook.AllEntries()
-			if tt.wantWarning {
-				// Missing capability preserves attachment and reports the unverified size.
+			if tt.wantWarning != "" {
+				// Capacity adjustments preserve attachment and identify the affected device.
 				if len(entries) != 1 || entries[0].Level != logrus.WarnLevel {
 					t.Fatalf("logs = %v, want one warning", entries)
 				}
 				entry := entries[0]
-				for _, text := range []string{target, fmt.Sprintf("requested %d MiB", tt.requested), "kernel may ignore", "continuing without size verification"} {
+				for _, text := range []string{target, fmt.Sprintf("requested %d MiB", tt.requested), tt.wantWarning} {
 					if !strings.Contains(entry.Message, text) {
 						t.Fatalf("warning = %q, want %q", entry.Message, text)
 					}
 				}
-				cause, ok := entry.Data[logrus.ErrorKey].(error)
-				if !ok || !os.IsNotExist(cause) {
-					t.Fatalf("warning error = %v, want the missing-attribute error", entry.Data[logrus.ErrorKey])
+				if tt.missing {
+					cause, ok := entry.Data[logrus.ErrorKey].(error)
+					if !ok || !os.IsNotExist(cause) {
+						t.Fatalf("warning error = %v, want the missing-attribute error", entry.Data[logrus.ErrorKey])
+					}
+					if !strings.Contains(entry.Message, "continuing without size verification") {
+						t.Fatalf("warning = %q, want an unverified-size warning", entry.Message)
+					}
+				} else if !strings.Contains(entry.Message, "continuing with effective size") {
+					t.Fatalf("warning = %q, want the effective-size fallback", entry.Message)
 				}
 			} else {
 				for _, entry := range entries {
@@ -196,7 +204,7 @@ func TestSetMaxDataAreaMB(t *testing.T) {
 				}
 			}
 			if tt.wantErr != "" {
-				// A successful control write alone must not hide a rejected size.
+				// Invalid or unreadable responses must still fail configuration.
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 					t.Fatalf("setMaxDataAreaMB() error = %v, want %q", err, tt.wantErr)
 				}
