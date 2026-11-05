@@ -82,14 +82,16 @@ type AttachDeviceParams struct {
 	MaxDataAreaMB int
 }
 
-func NewAttachDeviceParams(id string, tenant int, configPath string, resultFile string, withDevID bool) *AttachDeviceParams {
+// NewAttachDeviceParams returns device attachment parameters.
+// A zero maxDataAreaMB requests 4 MiB.
+func NewAttachDeviceParams(id string, tenant int, configPath string, resultFile string, withDevID bool, maxDataAreaMB int) *AttachDeviceParams {
 	return &AttachDeviceParams{
 		id:            id,
 		tenant:        tenant,
 		configPath:    configPath,
 		resultFile:    resultFile,
 		withDevID:     withDevID,
-		MaxDataAreaMB: defaultMaxDataAreaMB,
+		MaxDataAreaMB: maxDataAreaMB,
 	}
 }
 
@@ -538,8 +540,8 @@ func (o *snapshotter) attachAndMountBlockDevice(ctx context.Context, snID string
 		configPath,
 		o.overlaybdInitDebuglogPath(snID),
 		false,
+		o.maxDataAreaMB,
 	)
-	params.MaxDataAreaMB = o.maxDataAreaMB
 	device, err := AttachDevice(ctx, params)
 	if err != nil {
 		return err

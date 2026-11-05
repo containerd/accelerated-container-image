@@ -35,7 +35,7 @@ func TestNewSnapshotterMaxDataAreaMB(t *testing.T) {
 		name    string
 		config  string
 		want    int
-		wantErr bool
+		wantErr string
 	}{
 		{name: "omitted", config: `{}`, want: 4},
 		{name: "zero", config: `{"maxDataAreaMB":0}`, want: 4},
@@ -45,10 +45,10 @@ func TestNewSnapshotterMaxDataAreaMB(t *testing.T) {
 		{name: "64 MiB", config: `{"maxDataAreaMB":64}`, want: 64},
 		{name: "128 MiB", config: `{"maxDataAreaMB":128}`, want: 128},
 		{name: "256 MiB", config: `{"maxDataAreaMB":256}`, want: 256},
-		{name: "negative", config: `{"maxDataAreaMB":-1}`, wantErr: true},
-		{name: "kernel integer overflow", config: `{"maxDataAreaMB":2147483648}`, wantErr: true},
-		{name: "fractional", config: `{"maxDataAreaMB":4.5}`, wantErr: true},
-		{name: "string", config: `{"maxDataAreaMB":"64"}`, wantErr: true},
+		{name: "negative", config: `{"maxDataAreaMB":-1}`, wantErr: "maxDataAreaMB must be between 0 and 2147483647 MiB, got -1"},
+		{name: "kernel integer overflow", config: `{"maxDataAreaMB":2147483648}`, wantErr: "maxDataAreaMB must be between 0 and 2147483647 MiB, got 2147483648"},
+		{name: "fractional", config: `{"maxDataAreaMB":4.5}`, wantErr: "json: cannot unmarshal number 4.5 into Go struct field BootConfig.maxDataAreaMB of type int"},
+		{name: "string", config: `{"maxDataAreaMB":"64"}`, wantErr: "json: cannot unmarshal string into Go struct field BootConfig.maxDataAreaMB of type int"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -57,8 +57,8 @@ func TestNewSnapshotterMaxDataAreaMB(t *testing.T) {
 			cfg.Root = filepath.Join(t.TempDir(), "snapshotter")
 			err := json.Unmarshal([]byte(tt.config), cfg)
 			if err != nil {
-				if !tt.wantErr {
-					t.Fatal(err)
+				if err.Error() != tt.wantErr {
+					t.Fatalf("json.Unmarshal() error = %q, want %q", err.Error(), tt.wantErr)
 				}
 				return
 			}
@@ -71,10 +71,10 @@ func TestNewSnapshotterMaxDataAreaMB(t *testing.T) {
 					}
 				})
 			}
-			if tt.wantErr {
+			if tt.wantErr != "" {
 				// Invalid configuration must fail before creating metadata or directories.
-				if err == nil {
-					t.Fatal("NewSnapshotter accepted an invalid maxDataAreaMB")
+				if err == nil || err.Error() != tt.wantErr {
+					t.Fatalf("NewSnapshotter() error = %v, want %q", err, tt.wantErr)
 				}
 				if _, err := os.Stat(cfg.Root); !os.IsNotExist(err) {
 					t.Fatalf("invalid configuration created a snapshotter root: %v", err)
@@ -113,11 +113,11 @@ func TestNewSnapshotterMaxDataAreaMBZeroValue(t *testing.T) {
 
 func TestAttachDeviceRejectsInvalidMaxDataAreaMB(t *testing.T) {
 	// Reject invalid direct callers before touching the host's configfs hierarchy.
-	params := NewAttachDeviceParams("invalid-data-area", -1, "config.json", "init-debug.log", false)
-	params.MaxDataAreaMB = -1
+	params := NewAttachDeviceParams("invalid-data-area", -1, "config.json", "init-debug.log", false, -1)
 	dev, err := AttachDevice(context.Background(), params)
-	if err == nil || !strings.Contains(err.Error(), "maxDataAreaMB") || dev != "" {
-		t.Fatalf("AttachDevice() = (%q, %v), want no device and a configuration error", dev, err)
+	const wantErr = "maxDataAreaMB must be between 0 and 2147483647 MiB, got -1"
+	if err == nil || err.Error() != wantErr || dev != "" {
+		t.Fatalf("AttachDevice() = (%q, %v), want (%q, %q)", dev, err, "", wantErr)
 	}
 }
 
