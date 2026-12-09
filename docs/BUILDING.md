@@ -44,12 +44,12 @@ EOF
 
 #### TCMU data-area size
 
-The optional `maxDataAreaMB` property requests a TCMU data-area limit for each
+The optional `tcmuMaxDataAreaMiB` property requests a TCMU data-area limit for each
 new OverlayBD device, in MiB. Omission or `0` requests 4 MiB. Positive integer
 values up to 2147483647 are accepted; the effective limit also depends on the
 kernel's `target_core_user` module settings.
 
-For example, add `"maxDataAreaMB": 64` to the snapshotter configuration to
+For example, add `"tcmuMaxDataAreaMiB": 64` to the snapshotter configuration to
 request 64 MiB for each new device. A larger area can admit more outstanding
 read data, at the cost of a larger potential memory footprint per device.
 Account for the number of active devices when choosing a value.

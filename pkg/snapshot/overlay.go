@@ -92,33 +92,33 @@ type Registry struct {
 }
 
 type BootConfig struct {
-	AsyncRemove       bool                   `json:"asyncRemove"`
-	Address           string                 `json:"address"`
-	Root              string                 `json:"root"`
-	LogLevel          string                 `json:"verbose"`
-	LogReportCaller   bool                   `json:"logReportCaller"`
-	RwMode            string                 `json:"rwMode"` // overlayfs, dir or dev
-	AutoRemoveDev     bool                   `json:"autoRemoveDev"`
-	ExporterConfig    metrics.ExporterConfig `json:"exporterConfig"`
-	WritableLayerType string                 `json:"writableLayerType"` // append or sparse
-	MirrorRegistry    []Registry             `json:"mirrorRegistry"`
-	DefaultFsType     string                 `json:"defaultFsType"`
-	RootfsQuota       string                 `json:"rootfsQuota"` // "20g" rootfs quota, only effective when rwMode is 'overlayfs'
-	Tenant            int                    `json:"tenant"`      // do not set this if only a single snapshotter service in the host
-	TurboFsType       []string               `json:"turboFsType"`
-	RuntimeType       string                 `json:"runtimeType"`   // "containerd" (default) or "docker"
-	RemapIDs          bool                   `json:"remapIDs"`      // enable kernel ID-mapped mounts for user namespace support (requires kernel 5.19+)
-	MaxDataAreaMB     int                    `json:"maxDataAreaMB"` // requested per-device TCMU data-area limit in MiB; zero uses the default
+	AsyncRemove        bool                   `json:"asyncRemove"`
+	Address            string                 `json:"address"`
+	Root               string                 `json:"root"`
+	LogLevel           string                 `json:"verbose"`
+	LogReportCaller    bool                   `json:"logReportCaller"`
+	RwMode             string                 `json:"rwMode"` // overlayfs, dir or dev
+	AutoRemoveDev      bool                   `json:"autoRemoveDev"`
+	ExporterConfig     metrics.ExporterConfig `json:"exporterConfig"`
+	WritableLayerType  string                 `json:"writableLayerType"` // append or sparse
+	MirrorRegistry     []Registry             `json:"mirrorRegistry"`
+	DefaultFsType      string                 `json:"defaultFsType"`
+	RootfsQuota        string                 `json:"rootfsQuota"` // "20g" rootfs quota, only effective when rwMode is 'overlayfs'
+	Tenant             int                    `json:"tenant"`      // do not set this if only a single snapshotter service in the host
+	TurboFsType        []string               `json:"turboFsType"`
+	RuntimeType        string                 `json:"runtimeType"`        // "containerd" (default) or "docker"
+	RemapIDs           bool                   `json:"remapIDs"`           // enable kernel ID-mapped mounts for user namespace support (requires kernel 5.19+)
+	TCMUMaxDataAreaMiB int                    `json:"tcmuMaxDataAreaMiB"` // requested per-device TCMU data-area limit in MiB; zero uses the default
 }
 
 func DefaultBootConfig() *BootConfig {
 	return &BootConfig{
-		AsyncRemove:     false,
-		LogLevel:        "info",
-		RwMode:          "overlayfs",
-		LogReportCaller: false,
-		AutoRemoveDev:   false,
-		MaxDataAreaMB:   defaultMaxDataAreaMB,
+		AsyncRemove:        false,
+		LogLevel:           "info",
+		RwMode:             "overlayfs",
+		LogReportCaller:    false,
+		AutoRemoveDev:      false,
+		TCMUMaxDataAreaMiB: defaultTCMUMaxDataAreaMiB,
 		ExporterConfig: metrics.ExporterConfig{
 			Enable:    false,
 			UriPrefix: "/metrics",
@@ -199,23 +199,23 @@ func AsynchronousRemove(config *BootConfig) error {
 //	#
 //	- metadata.db
 type snapshotter struct {
-	root              string
-	rwMode            string
-	config            SnapshotterConfig
-	metacopyOption    string
-	ms                *storage.MetaStore
-	indexOff          bool
-	autoRemoveDev     bool
-	writableLayerType string
-	mirrorRegistry    []Registry
-	defaultFsType     string
-	tenant            int
-	locker            *locker.Locker
-	turboFsType       []string
-	asyncRemove       bool
-	runtimeType       string
-	remapIDs          bool
-	maxDataAreaMB     int
+	root               string
+	rwMode             string
+	config             SnapshotterConfig
+	metacopyOption     string
+	ms                 *storage.MetaStore
+	indexOff           bool
+	autoRemoveDev      bool
+	writableLayerType  string
+	mirrorRegistry     []Registry
+	defaultFsType      string
+	tenant             int
+	locker             *locker.Locker
+	turboFsType        []string
+	asyncRemove        bool
+	runtimeType        string
+	remapIDs           bool
+	tcmuMaxDataAreaMiB int
 
 	quotaDriver *diskquota.PrjQuotaDriver
 	quotaSize   string
@@ -223,7 +223,7 @@ type snapshotter struct {
 
 // NewSnapshotter returns a Snapshotter which uses block device based on overlayFS.
 func NewSnapshotter(bootConfig *BootConfig, opts ...Opt) (snapshots.Snapshotter, error) {
-	maxDataAreaMB, err := resolveMaxDataAreaMB(bootConfig.MaxDataAreaMB)
+	tcmuMaxDataAreaMiB, err := resolveTCMUMaxDataAreaMiB(bootConfig.TCMUMaxDataAreaMiB)
 	if err != nil {
 		return nil, err
 	}
@@ -301,10 +301,10 @@ func NewSnapshotter(bootConfig *BootConfig, opts ...Opt) (snapshots.Snapshotter,
 		quotaDriver: &diskquota.PrjQuotaDriver{
 			QuotaIDs: make(map[uint32]struct{}),
 		},
-		asyncRemove:   bootConfig.AsyncRemove,
-		runtimeType:   bootConfig.RuntimeType,
-		remapIDs:      remapIDs,
-		maxDataAreaMB: maxDataAreaMB,
+		asyncRemove:        bootConfig.AsyncRemove,
+		runtimeType:        bootConfig.RuntimeType,
+		remapIDs:           remapIDs,
+		tcmuMaxDataAreaMiB: tcmuMaxDataAreaMiB,
 	}, nil
 }
 

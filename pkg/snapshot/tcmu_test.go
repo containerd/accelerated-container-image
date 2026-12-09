@@ -30,7 +30,7 @@ import (
 	logtest "github.com/sirupsen/logrus/hooks/test"
 )
 
-func TestNewSnapshotterMaxDataAreaMB(t *testing.T) {
+func TestNewSnapshotterTCMUMaxDataAreaMiB(t *testing.T) {
 	tests := []struct {
 		name    string
 		config  string
@@ -38,17 +38,17 @@ func TestNewSnapshotterMaxDataAreaMB(t *testing.T) {
 		wantErr string
 	}{
 		{name: "omitted", config: `{}`, want: 4},
-		{name: "zero", config: `{"maxDataAreaMB":0}`, want: 4},
-		{name: "null", config: `{"maxDataAreaMB":null}`, want: 4},
-		{name: "explicit default", config: `{"maxDataAreaMB":4}`, want: 4},
-		{name: "16 MiB", config: `{"maxDataAreaMB":16}`, want: 16},
-		{name: "64 MiB", config: `{"maxDataAreaMB":64}`, want: 64},
-		{name: "128 MiB", config: `{"maxDataAreaMB":128}`, want: 128},
-		{name: "256 MiB", config: `{"maxDataAreaMB":256}`, want: 256},
-		{name: "negative", config: `{"maxDataAreaMB":-1}`, wantErr: "maxDataAreaMB must be between 0 and 2147483647 MiB, got -1"},
-		{name: "kernel integer overflow", config: `{"maxDataAreaMB":2147483648}`, wantErr: "maxDataAreaMB must be between 0 and 2147483647 MiB, got 2147483648"},
-		{name: "fractional", config: `{"maxDataAreaMB":4.5}`, wantErr: "json: cannot unmarshal number 4.5 into Go struct field BootConfig.maxDataAreaMB of type int"},
-		{name: "string", config: `{"maxDataAreaMB":"64"}`, wantErr: "json: cannot unmarshal string into Go struct field BootConfig.maxDataAreaMB of type int"},
+		{name: "zero", config: `{"tcmuMaxDataAreaMiB":0}`, want: 4},
+		{name: "null", config: `{"tcmuMaxDataAreaMiB":null}`, want: 4},
+		{name: "explicit default", config: `{"tcmuMaxDataAreaMiB":4}`, want: 4},
+		{name: "16 MiB", config: `{"tcmuMaxDataAreaMiB":16}`, want: 16},
+		{name: "64 MiB", config: `{"tcmuMaxDataAreaMiB":64}`, want: 64},
+		{name: "128 MiB", config: `{"tcmuMaxDataAreaMiB":128}`, want: 128},
+		{name: "256 MiB", config: `{"tcmuMaxDataAreaMiB":256}`, want: 256},
+		{name: "negative", config: `{"tcmuMaxDataAreaMiB":-1}`, wantErr: "tcmuMaxDataAreaMiB must be between 0 and 2147483647 MiB, got -1"},
+		{name: "kernel integer overflow", config: `{"tcmuMaxDataAreaMiB":2147483648}`, wantErr: "tcmuMaxDataAreaMiB must be between 0 and 2147483647 MiB, got 2147483648"},
+		{name: "fractional", config: `{"tcmuMaxDataAreaMiB":4.5}`, wantErr: "json: cannot unmarshal number 4.5 into Go struct field BootConfig.tcmuMaxDataAreaMiB of type int"},
+		{name: "string", config: `{"tcmuMaxDataAreaMiB":"64"}`, wantErr: "json: cannot unmarshal string into Go struct field BootConfig.tcmuMaxDataAreaMiB of type int"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -86,15 +86,15 @@ func TestNewSnapshotterMaxDataAreaMB(t *testing.T) {
 			}
 
 			// Each instance captures its setting independently of later config changes.
-			cfg.MaxDataAreaMB = 1
-			if got := sn.(*snapshotter).maxDataAreaMB; got != tt.want {
-				t.Fatalf("snapshotter maxDataAreaMB = %d, want %d", got, tt.want)
+			cfg.TCMUMaxDataAreaMiB = 1
+			if got := sn.(*snapshotter).tcmuMaxDataAreaMiB; got != tt.want {
+				t.Fatalf("snapshotter tcmuMaxDataAreaMiB = %d, want %d", got, tt.want)
 			}
 		})
 	}
 }
 
-func TestNewSnapshotterMaxDataAreaMBZeroValue(t *testing.T) {
+func TestNewSnapshotterTCMUMaxDataAreaMiBZeroValue(t *testing.T) {
 	// Existing Go callers can construct BootConfig without the new field.
 	cfg := &BootConfig{Root: t.TempDir()}
 	sn, err := NewSnapshotter(cfg)
@@ -106,22 +106,22 @@ func TestNewSnapshotterMaxDataAreaMBZeroValue(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	if got := sn.(*snapshotter).maxDataAreaMB; got != 4 {
-		t.Fatalf("zero-value maxDataAreaMB = %d, want 4", got)
+	if got := sn.(*snapshotter).tcmuMaxDataAreaMiB; got != 4 {
+		t.Fatalf("zero-value tcmuMaxDataAreaMiB = %d, want 4", got)
 	}
 }
 
-func TestAttachDeviceRejectsInvalidMaxDataAreaMB(t *testing.T) {
+func TestAttachDeviceRejectsInvalidTCMUMaxDataAreaMiB(t *testing.T) {
 	// Reject invalid direct callers before touching the host's configfs hierarchy.
 	params := NewAttachDeviceParams("invalid-data-area", -1, "config.json", "init-debug.log", false, -1)
 	dev, err := AttachDevice(context.Background(), params)
-	const wantErr = "maxDataAreaMB must be between 0 and 2147483647 MiB, got -1"
+	const wantErr = "tcmuMaxDataAreaMiB must be between 0 and 2147483647 MiB, got -1"
 	if err == nil || err.Error() != wantErr || dev != "" {
 		t.Fatalf("AttachDevice() = (%q, %v), want (%q, %q)", dev, err, "", wantErr)
 	}
 }
 
-func TestSetMaxDataAreaMB(t *testing.T) {
+func TestSetTCMUMaxDataAreaMiB(t *testing.T) {
 	tests := []struct {
 		name          string
 		requested     int
@@ -172,7 +172,7 @@ func TestSetMaxDataAreaMB(t *testing.T) {
 			// Capture logs per device so fallback and effective capacity remain observable.
 			logger, hook := logtest.NewNullLogger()
 			ctx := log.WithLogger(context.Background(), logrus.NewEntry(logger))
-			err := setMaxDataAreaMB(ctx, target, tt.requested)
+			err := setTCMUMaxDataAreaMiB(ctx, target, tt.requested)
 			entries := hook.AllEntries()
 			if tt.wantWarning != "" {
 				// Capacity adjustments preserve attachment and identify the affected device.
@@ -206,7 +206,7 @@ func TestSetMaxDataAreaMB(t *testing.T) {
 			if tt.wantErr != "" {
 				// Invalid or unreadable responses must still fail configuration.
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
-					t.Fatalf("setMaxDataAreaMB() error = %v, want %q", err, tt.wantErr)
+					t.Fatalf("setTCMUMaxDataAreaMiB() error = %v, want %q", err, tt.wantErr)
 				}
 				return
 			}

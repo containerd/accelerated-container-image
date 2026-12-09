@@ -62,7 +62,7 @@ const (
 	// for example snID 128, the loopback device config in /sys/kernel/config/target/loopback/naa.1990000000000128
 	obdLoopNaaPrefixDefault = 199
 
-	defaultMaxDataAreaMB = 4
+	defaultTCMUMaxDataAreaMiB = 4
 
 	// Just in case someone really needs to force to ext4
 	ext4FSFallbackFile = ".TurboOCI_ext4"
@@ -78,35 +78,35 @@ type AttachDeviceParams struct {
 	resultFile string // init-debug.log
 	withDevID  bool
 
-	// MaxDataAreaMB requests the device's TCMU data-area limit in MiB. Zero requests 4 MiB.
-	MaxDataAreaMB int
+	// TCMUMaxDataAreaMiB requests the device's TCMU data-area limit in MiB. Zero requests 4 MiB.
+	TCMUMaxDataAreaMiB int
 }
 
 // NewAttachDeviceParams returns device attachment parameters.
-// A zero maxDataAreaMB requests 4 MiB.
-func NewAttachDeviceParams(id string, tenant int, configPath string, resultFile string, withDevID bool, maxDataAreaMB int) *AttachDeviceParams {
+// A zero tcmuMaxDataAreaMiB requests 4 MiB.
+func NewAttachDeviceParams(id string, tenant int, configPath string, resultFile string, withDevID bool, tcmuMaxDataAreaMiB int) *AttachDeviceParams {
 	return &AttachDeviceParams{
-		id:            id,
-		tenant:        tenant,
-		configPath:    configPath,
-		resultFile:    resultFile,
-		withDevID:     withDevID,
-		MaxDataAreaMB: maxDataAreaMB,
+		id:                 id,
+		tenant:             tenant,
+		configPath:         configPath,
+		resultFile:         resultFile,
+		withDevID:          withDevID,
+		TCMUMaxDataAreaMiB: tcmuMaxDataAreaMiB,
 	}
 }
 
-func resolveMaxDataAreaMB(value int) (int, error) {
+func resolveTCMUMaxDataAreaMiB(value int) (int, error) {
 	// The kernel parses max_data_area_mb as a signed 32-bit integer.
 	if value < 0 || value > math.MaxInt32 {
-		return 0, fmt.Errorf("maxDataAreaMB must be between 0 and %d MiB, got %d", math.MaxInt32, value)
+		return 0, fmt.Errorf("tcmuMaxDataAreaMiB must be between 0 and %d MiB, got %d", math.MaxInt32, value)
 	}
 	if value == 0 {
-		return defaultMaxDataAreaMB, nil
+		return defaultTCMUMaxDataAreaMiB, nil
 	}
 	return value, nil
 }
 
-func setMaxDataAreaMB(ctx context.Context, targetPath string, requested int) error {
+func setTCMUMaxDataAreaMiB(ctx context.Context, targetPath string, requested int) error {
 	control := fmt.Sprintf("max_data_area_mb=%d", requested)
 	if err := os.WriteFile(path.Join(targetPath, "control"), []byte(control), 0666); err != nil {
 		return fmt.Errorf("failed to set TCMU data area for %s to %d MiB: %w", targetPath, requested, err)
@@ -352,7 +352,7 @@ func IsErofsFilesystem(path string) bool {
 }
 
 func AttachDevice(ctx context.Context, params *AttachDeviceParams) (devName string, e error) {
-	maxDataAreaMB, err := resolveMaxDataAreaMB(params.MaxDataAreaMB)
+	tcmuMaxDataAreaMiB, err := resolveTCMUMaxDataAreaMiB(params.TCMUMaxDataAreaMiB)
 	if err != nil {
 		return "", err
 	}
@@ -389,7 +389,7 @@ func AttachDevice(ctx context.Context, params *AttachDeviceParams) (devName stri
 		}
 	}
 
-	if err = setMaxDataAreaMB(ctx, targetPath, maxDataAreaMB); err != nil {
+	if err = setTCMUMaxDataAreaMiB(ctx, targetPath, tcmuMaxDataAreaMiB); err != nil {
 		return devName, err
 	}
 
@@ -540,7 +540,7 @@ func (o *snapshotter) attachAndMountBlockDevice(ctx context.Context, snID string
 		configPath,
 		o.overlaybdInitDebuglogPath(snID),
 		false,
-		o.maxDataAreaMB,
+		o.tcmuMaxDataAreaMiB,
 	)
 	device, err := AttachDevice(ctx, params)
 	if err != nil {
