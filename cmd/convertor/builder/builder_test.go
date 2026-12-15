@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"math/rand"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	_ "github.com/containerd/containerd/v2/pkg/testutil" // Handle custom root flag
@@ -42,22 +43,24 @@ func Test_builder_Build_Contention(t *testing.T) {
 		seed := i
 		t.Run(fmt.Sprintf("Test_builder_Err_Lock Contention Seed %d", i), func(t *testing.T) {
 			t.Parallel()
-			fixedRand := rand.New(rand.NewSource(seed))
-			builderEngine := newMockBuilderEngine(fixedRand)
-			b := &overlaybdBuilder{
-				engine: builderEngine,
-				layers: 25,
-			}
-			ctx, cancel := context.WithTimeout(context.Background(), contentionTimeout)
-			defer cancel()
-
-			b.Build(ctx)
-			// Build will typically return an error but completes successfully for some seeds as well
-			if ctx.Err() != nil {
-				if ctx.Err() == context.DeadlineExceeded {
-					t.Errorf("Context deadline was exceeded, likely contention error")
+			synctest.Test(t, func(t *testing.T) {
+				fixedRand := rand.New(rand.NewSource(seed))
+				builderEngine := newMockBuilderEngine(fixedRand)
+				b := &overlaybdBuilder{
+					engine: builderEngine,
+					layers: 25,
 				}
-			}
+				ctx, cancel := context.WithTimeout(context.Background(), contentionTimeout)
+				defer cancel()
+
+				b.Build(ctx)
+				// Build will typically return an error but completes successfully for some seeds as well
+				if ctx.Err() != nil {
+					if ctx.Err() == context.DeadlineExceeded {
+						t.Errorf("Context deadline was exceeded, likely contention error")
+					}
+				}
+			})
 		})
 	}
 }

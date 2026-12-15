@@ -29,6 +29,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -199,22 +200,23 @@ func AsynchronousRemove(config *BootConfig) error {
 //	#
 //	- metadata.db
 type snapshotter struct {
-	root               string
-	rwMode             string
-	config             SnapshotterConfig
-	metacopyOption     string
-	ms                 *storage.MetaStore
-	indexOff           bool
-	autoRemoveDev      bool
-	writableLayerType  string
-	mirrorRegistry     []Registry
-	defaultFsType      string
-	tenant             int
-	locker             *locker.Locker
-	turboFsType        []string
-	asyncRemove        bool
-	runtimeType        string
-	remapIDs           bool
+	root              string
+	rwMode            string
+	config            SnapshotterConfig
+	metacopyOption    atomic.Bool
+	ms                *storage.MetaStore
+	indexOff          atomic.Bool
+	autoRemoveDev     bool
+	writableLayerType string
+	mirrorRegistry    []Registry
+	defaultFsType     string
+	tenant            int
+	locker            *locker.Locker
+	turboFsType       []string
+	asyncRemove       bool
+	runtimeType       string
+	remapIDs          bool
+
 	tcmuMaxDataAreaMiB int
 
 	quotaDriver *diskquota.PrjQuotaDriver
@@ -255,15 +257,12 @@ func NewSnapshotter(bootConfig *BootConfig, opts ...Opt) (snapshots.Snapshotter,
 	}
 	log.L.Infof("new snapshotter: root = %s", root)
 
-	metacopyOption := ""
-	if _, err := os.Stat("/sys/module/overlay/parameters/metacopy"); err == nil {
-		metacopyOption = "metacopy=on"
-	}
-
-	// figure out whether "index=off" option is recognized by the kernel
-	var indexOff bool
-	if _, err = os.Stat("/sys/module/overlay/parameters/index"); err == nil {
-		indexOff = true
+	// The overlay module can be loaded after the snapshotter starts, so kernel
+	// features are probed lazily at mount time instead of only here.
+	for _, param := range []string{overlayIndexParamPath, overlayMetaParamPath} {
+		if _, err := os.Stat(param); err != nil {
+			log.L.Warnf("overlay parameter %s is not available yet, will re-check on mount: %v", param, err)
+		}
 	}
 
 	if bootConfig.MirrorRegistry != nil {
@@ -287,9 +286,7 @@ func NewSnapshotter(bootConfig *BootConfig, opts ...Opt) (snapshots.Snapshotter,
 		root:              root,
 		rwMode:            bootConfig.RwMode,
 		ms:                ms,
-		indexOff:          indexOff,
 		config:            config,
-		metacopyOption:    metacopyOption,
 		autoRemoveDev:     bootConfig.AutoRemoveDev,
 		writableLayerType: bootConfig.WritableLayerType,
 		mirrorRegistry:    bootConfig.MirrorRegistry,
@@ -308,9 +305,39 @@ func NewSnapshotter(bootConfig *BootConfig, opts ...Opt) (snapshots.Snapshotter,
 	}, nil
 }
 
+var (
+	overlayIndexParamPath = "/sys/module/overlay/parameters/index"
+	overlayMetaParamPath  = "/sys/module/overlay/parameters/metacopy"
+)
+
+// supportsIndex reports whether the kernel accepts the "index=off" overlay
+// mount option. The probe is repeated until it succeeds once, because the
+// overlay module may be loaded after the snapshotter has started.
+func (o *snapshotter) supportsIndex() bool {
+	if o.indexOff.Load() {
+		return true
+	}
+	if _, err := os.Stat(overlayIndexParamPath); err == nil {
+		o.indexOff.Store(true)
+		return true
+	}
+	return false
+}
+
+// supportsMeta reports whether the kernel accepts the "metacopy=on" option.
+func (o *snapshotter) supportsMeta() bool {
+	if o.metacopyOption.Load() {
+		return true
+	}
+	if _, err := os.Stat(overlayMetaParamPath); err == nil {
+		o.metacopyOption.Store(true)
+		return true
+	}
+	return false
+}
+
 // Stat returns the info for an active or committed snapshot by the key.
 func (o *snapshotter) Stat(ctx context.Context, key string) (_ snapshots.Info, retErr error) {
-	log.G(ctx).Infof("Stat (key: %s)", key)
 	start := time.Now()
 	defer func() {
 		if retErr != nil {
@@ -365,7 +392,6 @@ func (o *snapshotter) Update(ctx context.Context, info snapshots.Info, fieldpath
 
 // Usage returns the resources taken by the snapshot identified by key.
 func (o *snapshotter) Usage(ctx context.Context, key string) (_ snapshots.Usage, retErr error) {
-	log.G(ctx).Infof("Usage (key: %s)", key)
 	start := time.Now()
 	defer func() {
 		if retErr != nil {
@@ -405,31 +431,40 @@ func (o *snapshotter) getWritableType(ctx context.Context, id string, info snaps
 	defer func() {
 		log.G(ctx).Infof("snapshot R/W label: %s", mode)
 	}()
-	// check image type (OCIv1 or overlaybd)
-	if id != "" {
-		if _, err := o.loadBackingStoreConfig(id); err != nil {
-			log.G(ctx).Debugf("[%s] is not an overlaybd image.", id)
+
+	parseMode := func(m string) string {
+		switch m {
+		case "dir":
+			return RwDir
+		case "dev":
+			return RwDev
+		default:
 			return RoDir
 		}
-	} else {
-		log.G(ctx).Debugf("empty snID get. It should be an initial layer.")
 	}
-	// overlaybd
-	rwMode := func(m string) string {
-		if m == "dir" {
-			return RwDir
-		}
-		if m == "dev" {
-			return RwDev
+
+	// check image type (OCIv1 or overlaybd)
+	if id == "" {
+		log.G(ctx).Debugf("empty snID get. It should be an initial layer.")
+		// An initial layer without an explicit R/W label is prepared for
+		// pulling an image rather than for a container rootfs, keep it
+		// read-only instead of falling back to the global rwMode.
+		if m, ok := info.Labels[label.SupportReadWriteMode]; ok {
+			return parseMode(m)
 		}
 		return RoDir
 	}
-	m, ok := info.Labels[label.SupportReadWriteMode]
-	if !ok {
-		return rwMode(o.rwMode)
+
+	if _, err := o.loadBackingStoreConfig(id); err != nil {
+		log.G(ctx).Debugf("[%s] is not an overlaybd image.", id)
+		return RoDir
 	}
 
-	return rwMode(m)
+	// overlaybd
+	if m, ok := info.Labels[label.SupportReadWriteMode]; ok {
+		return parseMode(m)
+	}
+	return parseMode(o.rwMode)
 }
 
 func (o *snapshotter) checkTurboOCI(labels map[string]string) (bool, string, string) {
@@ -1294,7 +1329,7 @@ func (o *snapshotter) basedOnBlockDeviceMount(ctx context.Context, s storage.Sna
 		// for ro mode, always has parent
 		if s.Kind == snapshots.KindActive {
 			var options []string
-			if o.indexOff {
+			if o.supportsIndex() {
 				options = append(options, "index=off")
 			}
 			lowerPath, err := o.ensureIDMappedLower(ctx, s.ID, s.ParentIDs[0], info)
@@ -1363,7 +1398,7 @@ func (o *snapshotter) normalOverlayMount(s storage.Snapshot, info snapshots.Info
 	}
 	var options []string
 
-	if o.indexOff {
+	if o.supportsIndex() {
 		options = append(options, "index=off")
 	}
 
