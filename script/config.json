@@ -6,5 +6,6 @@
     "runtimeType": "containerd",
     "logReportCaller": false,
     "autoRemoveDev": false,
+    "tcmuMaxDataAreaMiB": 4,
     "mirrorRegistry": []
 }

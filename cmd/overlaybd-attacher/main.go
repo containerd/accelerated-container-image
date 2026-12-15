@@ -134,7 +134,7 @@ func attachAction(c *cli.Context) error {
 	}
 
 	ctx := context.Background()
-	params := snapshot.NewAttachDeviceParams(id, tenant, absConfigPath, resultFile, withDevID)
+	params := snapshot.NewAttachDeviceParams(id, tenant, absConfigPath, resultFile, withDevID, 0)
 
 	logrus.Infof("attaching device: id=%s, tenant=%d, config=%s, resultFile=%s, withDevID=%t", id, tenant, absConfigPath, resultFile, withDevID)
 
