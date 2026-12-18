@@ -40,5 +40,15 @@ jobs:
           check-latest: true
 
       - name: unit test
-        run: |
-          GO_TESTFLAGS='-v -exec sudo' make test
+        env:
+          GO_TESTFLAGS: ${{ matrix.go-version == '' && '-v -exec sudo -covermode=atomic -coverprofile=coverage.out' || '-v -exec sudo' }}
+        run: make test
+
+      - name: Upload coverage to Codecov
+        if: matrix.go-version == ''
+        uses: codecov/codecov-action@v5
+        with:
+          files: ./coverage.out
+          disable_search: true
+          token: ${{ secrets.CODECOV_TOKEN }}
+          fail_ci_if_error: false
