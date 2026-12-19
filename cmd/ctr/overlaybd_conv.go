@@ -98,7 +98,6 @@ var convertCommand = &cli.Command{
 		dbstr := context.String("dbstr")
 		if dbstr != "" {
 			obdOpts = append(obdOpts, obdconv.WithDbstr(dbstr))
-			fmt.Printf("database config string: %s\n", dbstr)
 		}
 		algorithm := context.String("algorithm")
 		obdOpts = append(obdOpts, obdconv.WithAlgorithm(algorithm))
